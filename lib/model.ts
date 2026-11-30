@@ -1,4 +1,5 @@
-// token-radar-01 model v2 — "sonar": implied value calibrated from the snapshot itself.
+// token-radar-01 model v3 — "sonar": implied value calibrated from the snapshot itself,
+// and tested against it.
 //
 // The house watchlist is the floor. The board ranks every rankable pre-token protocol in
 // the snapshot (records no token, not a versioned pool, not a CEX), which means the board
@@ -18,9 +19,17 @@
 //      half-life model: 0.5^(age_days/HALFLIFE).
 //   5. chain_heat: mean mcap/tvl of token'd protocols on each chain, shrunk to global;
 //      a protocol on chains whose tokens trade rich is worth more when it launches.
+//   6. token_odds (v3): how often a protocol that looked like this one ended up with a
+//      token — the peers' own record. In each category, launch_rate = token'd / (token'd +
+//      rankable), shrunk toward the global rate, times a youth weight (an old protocol
+//      that never launched is evidence it won't). implied EV = value x odds.
 //
-// Implied value is the entry's claim about what a future token would be worth at launch,
-// stated in dollars. Deterministic: same bytes in, same bytes out.
+// Backtest (v3): the model's own claim is tested, twice. Live-token protocols are hidden
+// from the fit, scored as if they were pre-token (tvl, category, chains, age only), and
+// the prediction is compared with their real market cap — once on half of them with the
+// anchor fitted on the other half (holdout), once with the full fit (in-sample). The
+// median absolute error goes into the board's model block and the dashboard's strip.
+// Deterministic: same bytes in, same bytes out.
 
 export interface Protocol {
   slug: string;
@@ -71,7 +80,7 @@ export const MODEL: ModelConstants = {
   power_b: 0.18,
 };
 
-export const MODEL_VERSION = 'sonar-2';
+export const MODEL_VERSION = 'sonar-3';
 const DAY_MS = 86_400_000;
 
 const isTok = (p: Protocol): boolean => p.mcap_usd !== null && p.mcap_usd > 0;
@@ -114,6 +123,8 @@ export interface Calibration {
   bands: { edge_usd: number; median_ratio: number; n: number; ratio: number }[];
   category: Record<string, { median_ratio: number; n: number }>;
   chain: Record<string, { ratio: number; n: number }>;
+  launch: Record<string, { rate: number; n: number }>;
+  global_launch_rate: number;
 }
 
 /** Fit the anchor from live-token protocols only. Pure function of the snapshot. */
@@ -160,7 +171,21 @@ export function calibrate(snap: Snapshot, m: ModelConstants): Calibration {
   for (const p of live) for (const c of p.chains) (chainAcc[c] ??= []).push(p.mcap_usd! / Math.max(1, p.tvl_usd));
   const chain: Calibration['chain'] = {};
   for (const [c, xs] of Object.entries(chainAcc)) chain[c] = { ratio: mean(xs), n: xs.length };
-  return { global_median_ratio: gm, bands, category: cats, chain };
+
+  // token odds (v3): the peers' record. Who with a profile like this one ended up with a token?
+  const rankableAll = snap.protocols.filter(rankable);
+  const perCat: Calibration['launch'] = {};
+  const catsSeen = new Set([...live.map((p) => p.category ?? '_none'), ...rankableAll.map((p) => p.category ?? '_none')]);
+  const globalRate = live.length / Math.max(1, live.length + rankableAll.length);
+  for (const c of catsSeen) {
+    const t = live.filter((p) => (p.category ?? '_none') === c).length;
+    const k = rankableAll.filter((p) => (p.category ?? '_none') === c).length;
+    const n = t + k;
+    const raw = n > 0 ? t / n : globalRate;
+    const w = n / (n + m.shrink_n);
+    perCat[c] = { rate: w * raw + (1 - w) * globalRate, n };
+  }
+  return { global_median_ratio: gm, bands, category: cats, chain, launch: perCat, global_launch_rate: globalRate };
 }
 
 function midEdge(edge: number, bands: Calibration['bands']): number {
@@ -177,7 +202,7 @@ const anchorRatio = (tvl: number, cal: Calibration, m: ModelConstants): number =
   return w * pick.ratio + (1 - w) * cal.global_median_ratio;
 };
 
-/** The four multipliers and implied value for one protocol. The same function scores every row. */
+/** The five multipliers, the token odds and the expected value for one protocol. The same function scores every row. */
 export function score(p: Protocol, snap: Snapshot, cal: Calibration, m: ModelConstants) {
   const age = ageDays(snap.as_of, p.listed_at);
   const g = Math.min(m.momentum_cap, Math.max(m.momentum_floor, p.change_7d ?? 0));
@@ -192,6 +217,47 @@ export function score(p: Protocol, snap: Snapshot, cal: Calibration, m: ModelCon
   const wH = ratios.length ? Math.min(1, mean(ratios.map((r) => (r as Calibration['chain'][string]).n)) / m.shrink_n) : 0;
   const heat = Math.min(m.heat_cap, Math.max(m.heat_floor, wH * rawHeat + (1 - wH)));
   const ratio = anchorRatio(p.tvl_usd, cal, m) * catF;
-  const implied = Math.max(1, Math.round(p.tvl_usd * Math.max(0.001, ratio) * momentum * youth * heat));
-  return { implied, age, g, momentum, youth, catF, heat, ratio };
+  const value = Math.max(1, Math.round(p.tvl_usd * Math.max(0.001, ratio) * momentum * youth * heat));
+  // token odds: peers in this category who did launch, shrunk to the global rate, tempered
+  // by age: a protocol tracked for years without a token is evidence the launch won't come.
+  const lp = cal.launch[p.category ?? '_none'];
+  const odds = Math.min(0.95, (lp ? lp.rate : cal.global_launch_rate) * (0.35 + 0.65 * youth));
+  const expected = Math.max(1, Math.round(value * odds));
+  return { implied: expected, value, odds, age, g, momentum, youth, catF, heat, ratio };
 }
+
+// ---- v3 backtest: the model tested against the snapshot's own live tokens ----
+
+export interface Backtest {
+  holdout_n: number;
+  holdout_mae_pct: number;   // median |pred/actual - 1|, fit fitted on the other half only
+  insample_n: number;
+  insample_mae_pct: number;  // same measure with the full fit
+  holdout_seed_slug: string; // the deterministic split rule, named so the number can be re-derived
+}
+
+/** Hide each live token's mcap, score it from its visible profile, compare with its real mcap. */
+export function backtest(snap: Snapshot, m: ModelConstants): Backtest {
+  const live = snap.protocols.filter(isTok);
+  // deterministic half-split: sort by slug, even positions are the holdout.
+  const sorted = [...live].sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+  const holdout = sorted.filter((_, i) => i % 2 === 0);
+  const fitSet = sorted.filter((_, i) => i % 2 === 1);
+  const fitSnap: Snapshot = { ...snap, protocols: [...fitSet, ...snap.protocols.filter((p) => !isTok(p))] };
+  const fitCal = calibrate(fitSnap, m);
+  const hide = (p: Protocol): Protocol => ({ ...p, mcap_usd: null });
+  const errs = (set: Protocol[], cal: Calibration, src: Snapshot): number[] =>
+    set.map((p) => Math.abs(score(hide(p), src, cal, m).value / p.mcap_usd! - 1));
+  const ho = median(errs(holdout, fitCal, fitSnap));
+  const fullCal = calibrate(snap, m);
+  const ins = median(errs(sorted, fullCal, snap));
+  return {
+    holdout_n: holdout.length,
+    holdout_mae_pct: round2(ho * 100),
+    insample_n: sorted.length,
+    insample_mae_pct: round2(ins * 100),
+    holdout_seed_slug: 'slug-order-even',
+  };
+}
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;

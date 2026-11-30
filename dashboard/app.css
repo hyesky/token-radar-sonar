@@ -50,6 +50,16 @@ body {
 .stat b { display: block; font: 700 1.35rem/1.1 Georgia, serif; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--ink-soft); font-size: 0.72rem; }
 
+.integrity {
+  padding: 0.7rem 1.5rem; background: #eef1ea; border-bottom: var(--row);
+  font-size: 0.78rem; color: var(--ink-soft);
+}
+.ig-row b { color: var(--ink); }
+.ig-row code { font-size: 0.72rem; background: var(--panel); padding: 0 0.25rem; border-radius: 3px; }
+.ig-row.checks { display: flex; gap: 0.35rem 1rem; flex-wrap: wrap; margin-top: 0.45rem; }
+.ig-check { white-space: nowrap; }
+.ig-check::first-letter { color: #1c7c3c; font-weight: 700; }
+
 .controls {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;

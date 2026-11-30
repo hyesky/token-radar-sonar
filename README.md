@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/hyesky/token-radar-sonar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/hyesky/token-radar-sonar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Sonar ranks every protocol that records no token by what a launch would be worth — a self-calibrating value model (TVL bands fitted from the snapshot's own live tokens, category factor, momentum, youth decay, chain heat) plus a concrete farm plan for each row, and a static dashboard with sortable views, category filters and a per-protocol detail drawer.
+Sonar ranks every protocol that records no token by **expected value**: a self-calibrating model (a TVL→market-cap anchor fitted on the snapshot's own live tokens, category factor, momentum, youth decay, chain heat) times **token odds** — how often peers in the same category actually launched. The model's claim is tested against the snapshot itself: live tokens are hidden from the fit, re-scored from their visible profile, and the median holdout error is reported on the board and spent in every farm plan's costed verdict. The dashboard carries sortable views, category filters, a detail drawer, and an integrity strip listing every check the entry ran on its own input.
 
 ## Run it
 

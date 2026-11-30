@@ -4,11 +4,13 @@
 // slogan and no protocol name is special-cased: the plan comes out of the protocol's
 // category, its chains, its TVL and its age, with gas priced by chain family.
 
-import type { Protocol } from './model.ts';
+import type { Backtest, Protocol } from './model.ts';
 
 export interface ScoredRow {
   p: Protocol;
   implied: number;
+  value: number;
+  odds: number;
   age: number | null;
   g: number;
   momentum: number;
@@ -71,8 +73,8 @@ function coreAction(p: Protocol, capital: number, chain: string): string {
   return `Deposit ${capital} into ${n} on ${chain}, use its main feature at least once a week, and keep the position open.`;
 }
 
-/** A protocol's farm plan: six concrete steps, deterministic, derived from its own record. */
-export function farmSteps(row: ScoredRow, asOf: string): string[] {
+/** A protocol's farm plan: six concrete steps and one costed verdict, deterministic, derived from its own record. */
+export function farmSteps(row: ScoredRow, asOf: string, back: Backtest): string[] {
   const p = row.p;
   const chain = p.chains.length ? p.chains[0]! : 'its main chain';
   const capital = capitalFor(row);
@@ -88,12 +90,25 @@ export function farmSteps(row: ScoredRow, asOf: string): string[] {
     { text: `Track ${p.name}'s own blog, Discord and X announcements from ${asOf}; a token announcement usually gives days to weeks of notice, and claim only from links on its own site.`, cost: 'no fee; never pay to claim an airdrop', time: '10 minutes a week' },
     { text: 'Keep a log of wallet, dates and every transaction hash, so if the allocation comes you can prove the history, and if it does not you can unwind cleanly.', cost: 'nothing', time: '5 minutes' },
   ];
-  return steps.map((s) => {
+  // the verdict: the whole plan costed against the expected value, at the model's own tested accuracy.
+  const effortUsd = 25 + gas * 2 + weekly * Math.ceil(hold / 7) + 25; // setup + setup gas + weekly gas over the hold + tracking
+  const mae = back.holdout_mae_pct / 100;
+  const lo = Math.round(row.implied * Math.max(0.05, 1 - mae));
+  const verdict =
+    row.implied > effortUsd * 3
+      ? `Verdict: expected allocation value about ${money(row.implied)} USDC (the model's holdout error is ${back.holdout_mae_pct}%, so the cautious floor is ${money(lo)} USDC) against roughly ${effortUsd} USDC of fees, gas and an hour of tracking over ${hold} days — worth farming at full size.`
+      : `Verdict: expected value ${money(row.implied)} USDC against roughly ${effortUsd} USDC of work and fees, and the holdout error (${back.holdout_mae_pct}%) can swallow that margin — farm small or skip.`;
+  const out = steps.map((s) => {
     let t = `${s.text} Cost: ${s.cost}. Time: ${s.time}.`;
     if (t.length > 590) t = `${t.slice(0, 585)}...`;
     if (t.length < 20) t = `${t} Keep the position open and check the protocol's own page.`;
     return t;
   });
+  out.push(verdict.length > 590 ? `${verdict.slice(0, 585)}...` : verdict);
+  return out;
 }
+
+const money = (n: number): string =>
+  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}K` : `${n}`;
 
 export { coreAction };

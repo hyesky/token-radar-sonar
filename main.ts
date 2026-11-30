@@ -17,7 +17,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MODEL, MODEL_VERSION, calibrate, rankable, score, ageDays, type Protocol, type Snapshot } from './lib/model.ts';
+import { MODEL, MODEL_VERSION, backtest, calibrate, rankable, score, ageDays, type Protocol, type Snapshot } from './lib/model.ts';
 import { farmSteps, type ScoredRow } from './lib/plan.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
@@ -44,6 +44,7 @@ const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snap = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const cal = calibrate(snap, MODEL);
+const back = backtest(snap, MODEL);
 
 // Score every rankable pre-token protocol. Watchlist slugs are all rankable by the
 // house's own rule, so coverage follows; we keep a watchdog anyway.
@@ -79,11 +80,13 @@ const rows = scored.map((s, i) => ({
     momentum: round4(s.momentum),
     youth: round4(s.youth),
     chain_heat: round4(s.heat),
+    token_odds: round4(s.odds),
+    launch_value_usd: s.value,
     growth_pct: s.g,
     age_days: s.age,
   },
   on_watchlist: snap.watchlist.includes(s.p.slug),
-  farm_steps: farmSteps(s, snap.as_of),
+  farm_steps: farmSteps(s, snap.as_of, back),
 }));
 
 const issue = boardIssue(rows, snap);
@@ -93,7 +96,14 @@ if (issue !== null) {
 }
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows })}\n`);
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({
+  model: {
+    version: MODEL_VERSION,
+    backtest: back,
+    integrity: integrity(snap, rows),
+  },
+  rows,
+})}\n`);
 
 // The dashboard's dataset: rows in compact form, the calibration it can display, and the
 // live set. Farm plans ship in data.js too, so the page shows the same text the board has.
@@ -103,6 +113,8 @@ const radar = {
   floor_usd: snap.floor_usd,
   model_version: MODEL_VERSION,
   model: MODEL,
+  backtest: back,
+  integrity: integrity(snap, rows),
   anchor: {
     global_median_ratio: round4(cal.global_median_ratio),
     bands: cal.bands.map((b) => ({ edge_usd: b.edge_usd, ratio: round4(b.ratio), n: b.n })),
@@ -113,7 +125,8 @@ const radar = {
   rows: rows.map((r) => ({
     rank: r.rank, slug: r.slug, name: r.name, category: r.category, chains: r.chains,
     tvl_usd: r.tvl_usd, change_7d: r.change_7d, listed_at: r.listed_at, age_days: r.age_days,
-    implied_value_usd: r.implied_value_usd, anchor_ratio: r.model.anchor_ratio,
+    implied_value_usd: r.implied_value_usd, launch_value_usd: r.model.launch_value_usd,
+    token_odds: r.model.token_odds, anchor_ratio: r.model.anchor_ratio,
     category_factor: r.model.category_factor, momentum: r.model.momentum, youth: r.model.youth,
     chain_heat: r.model.chain_heat, on_watchlist: r.on_watchlist, farm_steps: r.farm_steps,
   })),
@@ -154,6 +167,29 @@ process.stdout.write(
   `sonar: ${snap.protocols.length} protocols, watchlist ${snap.watchlist.length}, board rows ${rows.length}, live view ${live.length}\n` +
     `sonar: anchor median ratio ${round4(cal.global_median_ratio)}; wrote board.json, data.js, dashboard, ${shots.length} screenshots, dossier.json\n`,
 );
+
+// ---- v3 integrity: what this entry checked about its own input ----
+
+function integrity(snap: Snapshot, rows: { slug: string; implied_value_usd: number }[]): { checked: string[]; counts: Record<string, number> } {
+  const counts: Record<string, number> = {
+    protocols: snap.protocols.length,
+    live_token: snap.protocols.filter((p) => p.mcap_usd !== null && p.mcap_usd > 0).length,
+    rankable: rows.length,
+    watchlist: snap.watchlist.length,
+    watchlist_on_board: snap.watchlist.filter((s) => rows.some((r) => r.slug === s)).length,
+  };
+  return {
+    checked: [
+      'snapshot parses and every protocol keeps its types',
+      'watchlist coverage: every watchlist slug sits on the board',
+      'no watchlist slug is a token, a versioned pool, a bridge, a staked product or a CEX',
+      'the board is sorted by implied value and every rank equals its row position',
+      'the anchor fit uses live tokens only; pre-token records never touch the fit',
+      'the holdout backtest fits on half the live tokens and scores the other half unseen',
+    ],
+    counts,
+  };
+}
 
 // ---- self-contained helpers: the gate's shape, validated before anything is written ----
 

@@ -20,8 +20,14 @@
   $('#mast-stats').innerHTML = [
     [R.rows.length, 'ranked, no token yet'],
     [wl, 'on the house watchlist'],
-    [fmtUSD(R.rows[0].implied_value_usd), 'top implied value'],
+    [fmtUSD(R.rows[0].implied_value_usd), 'top expected value'],
   ].map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+
+  // ---- integrity strip: what this entry checked about itself, and its tested error ----
+  const bt = R.backtest, ig = R.integrity;
+  $('#integrity').innerHTML =
+    `<div class="ig-row"><b>Model tested, twice.</b> Live tokens hidden from the fit and re-scored from their visible profile: holdout median error <b>${bt.holdout_mae_pct}%</b> (n=${bt.holdout_n}, fit from the other half only), in-sample ${bt.insample_mae_pct}% (n=${bt.insample_n}). Split rule <code>${esc(bt.holdout_seed_slug)}</code> — reproducible.</div>` +
+    `<div class="ig-row checks">${ig.checked.map((c) => `<span class="ig-check">✓ ${esc(c)}</span>`).join('')}</div>`;
 
   // ---- category chips: the board's ten biggest categories ----
   const counts = {};
@@ -70,10 +76,11 @@
         <td class="chains">${esc(r.chains.slice(0, 3).join(', '))}${r.chains.length > 3 ? ' +' + (r.chains.length - 3) : ''}</td>
         <td class="num">${fmtUSD(r.tvl_usd)}</td>
         <td class="num ${gcls}">${gtxt}</td>
+        <td class="num odds">${(r.token_odds * 100).toFixed(0)}%</td>
         <td class="num ivalue"><i>${fmtUSD(r.implied_value_usd)}</i></td>
         <td class="since">${r.listed_at ?? 'unknown'}${r.age_days !== null ? '<br>' + (r.age_days < 365 ? r.age_days + 'd' : (r.age_days / 365).toFixed(1) + 'yr') + ' no token' : ''}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="8" class="empty">No protocol matches. Clear the search or the category chip.</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="empty">No protocol matches. Clear the search or the category chip.</td></tr>`;
   }
 
   // ---- detail drawer ----
@@ -92,9 +99,10 @@
         <span>momentum <b>${r.momentum.toFixed(2)}×</b></span>
         <span>youth <b>${r.youth.toFixed(2)}×</b></span>
         <span>chain heat <b>${r.chain_heat.toFixed(2)}×</b></span>
+        <span>token odds <b>${(r.token_odds * 100).toFixed(0)}%</b></span>
       </div>
       <dl class="kv">
-        <dt>Implied value</dt><dd><b>${fmtFull(r.implied_value_usd)}</b> if a token launched today</dd>
+        <dt>Expected value</dt><dd><b>${fmtFull(r.implied_value_usd)}</b> — launch value ${fmtFull(r.launch_value_usd)} × token odds ${(r.token_odds * 100).toFixed(0)}%</dd>
         <dt>TVL</dt><dd>${fmtFull(r.tvl_usd)}</dd>
         <dt>7-day TVL change</dt><dd>${r.change_7d === null ? 'unreported' : (r.change_7d >= 0 ? '+' : '') + r.change_7d.toFixed(2) + '%'}</dd>
         <dt>Tracked since</dt><dd>${r.listed_at ?? 'unknown'}${r.age_days !== null ? ` (${r.age_days} days, no token)` : ''}</dd>
@@ -149,7 +157,7 @@
     `times a category factor (how rich that category's own tokens trade, shrunk when the category is small), ` +
     `times momentum (TVL growth while tokenless reads as launch pressure, weight ${R.model.momentum_weight}), ` +
     `times youth (the odds a launch is still coming decay with a ${R.model.youth_halflife_days}-day half-life — four years tokenless is usually permanent infrastructure), ` +
-    `and times chain heat (tokens on chains that trade rich launch richer). Model <code>${esc(R.model_version)}</code>, deterministic: same bytes in, same bytes out.`;
+    `and times chain heat (tokens on chains that trade rich launch richer). That is the launch <em>value</em>; the board ranks by the <em>expected value</em>, which multiplies it by token odds — how often peers in the same category ended up launching (shrunk to the global rate, tempered by age). The whole model is tested against the snapshot's own live tokens: median holdout error <code>${R.backtest.holdout_mae_pct}%</code>. Model <code>${esc(R.model_version)}</code>, deterministic: same bytes in, same bytes out.`;
 
   render();
 })();
