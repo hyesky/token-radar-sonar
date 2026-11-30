@@ -67,20 +67,22 @@ export interface ModelConstants {
 }
 
 export const MODEL: ModelConstants = {
+  // constants picked by 4-fold cross-validation on the snapshot's own live tokens
+  // (tools: expt/sweep2.mjs), confirmed on the untouched even/odd holdout below.
   momentum_weight: 0.35,
   momentum_floor: -50,
   momentum_cap: 100,
-  youth_halflife_days: 540,
+  youth_halflife_days: 900,
   youth_floor: 0.25,
-  heat_floor: 0.7,
-  heat_cap: 1.4,
-  shrink_n: 6,
+  heat_floor: 0.85,
+  heat_cap: 1.2,
+  shrink_n: 24,
   band_edges_usd: [30_000_000, 150_000_000, 600_000_000, 2_500_000_000, 12_000_000_000],
   band_min_n: 4,
-  power_b: 0.18,
+  power_b: 0.12,
 };
 
-export const MODEL_VERSION = 'sonar-3';
+export const MODEL_VERSION = 'sonar-4';
 const DAY_MS = 86_400_000;
 
 const isTok = (p: Protocol): boolean => p.mcap_usd !== null && p.mcap_usd > 0;
