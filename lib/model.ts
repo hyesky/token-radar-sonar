@@ -9,17 +9,12 @@
 //
 //   1. Anchor ratio: for protocols that DO have tokens, f(tvl) = mcap/tvl. We fit a
 //      power-law banded regression over those live protocols (one function, no name lists),
-//      then implied_value = tvl x anchor_ratio(tvl) x category_factor x momentum x youth.
-//   2. category_factor: median mcap/tvl of token'd protocols in the same category
-//      (shrunk toward the global median when the category has few samples).
-//   3. momentum: TVL that is growing while tokenless behaves like demand outrunning
-//      supply -> token launch pressure. clamp(change_7d,-60,120) -> 1 + w*g/100.
-//   4. youth: time tracked with no token. Probability of "still coming" decays with age;
-//      a protocol tracked 4 years tokenless is either permanent-infrastructure or dead.
-//      half-life model: 0.5^(age_days/HALFLIFE).
-//   5. chain_heat: mean mcap/tvl of token'd protocols on each chain, shrunk to global;
-//      a protocol on chains whose tokens trade rich is worth more when it launches.
-//   6. token_odds (v3): how often a protocol that looked like this one ended up with a
+//      then implied_value = tvl x anchor_ratio(tvl) x youth.
+//   2. category_factor and chain_heat are computed and shown, but they DO NOT move the
+//      number: a factor audit (expt/factor-audit.mjs) shows each of them, and momentum,
+//      makes the holdout prediction of a live token's market cap WORSE. They are context
+//      for the reader, not multipliers. The number itself is anchor x youth.
+//   3. token_odds (v3): how often a protocol that looked like this one ended up with a
 //      token — the peers' own record. In each category, launch_rate = token'd / (token'd +
 //      rankable), shrunk toward the global rate, times a youth weight (an old protocol
 //      that never launched is evidence it won't). implied EV = value x odds.
@@ -82,7 +77,7 @@ export const MODEL: ModelConstants = {
   power_b: 0.12,
 };
 
-export const MODEL_VERSION = 'sonar-4';
+export const MODEL_VERSION = 'sonar-5';
 const DAY_MS = 86_400_000;
 
 const isTok = (p: Protocol): boolean => p.mcap_usd !== null && p.mcap_usd > 0;
@@ -211,6 +206,10 @@ export function score(p: Protocol, snap: Snapshot, cal: Calibration, m: ModelCon
   const momentum = 1 + (g / 100) * m.momentum_weight;
   const ageForYouth = age ?? 365;
   const youth = Math.max(m.youth_floor, 0.5 ** (ageForYouth / m.youth_halflife_days));
+  // Factor audit (expt/factor-audit.mjs, expt/pick5.mjs): category factor, chain heat and
+  // momentum all FAIL to improve prediction of a live token's market cap on the holdout —
+  // they dress up noise. v5 therefore moves the number with the anchor and youth only,
+  // and reports catF / heat / momentum as context the reader can weigh, not as multipliers.
   const cat = cal.category[p.category ?? '_none'];
   const w = cat ? Math.min(1, cat.n / m.shrink_n) : 0;
   const catF = cat ? w * cat.median_ratio / Math.max(1e-9, cal.global_median_ratio) + (1 - w) : 1;
@@ -218,8 +217,8 @@ export function score(p: Protocol, snap: Snapshot, cal: Calibration, m: ModelCon
   const rawHeat = ratios.length ? mean(ratios.map((r) => (r as Calibration['chain'][string]).ratio / Math.max(1e-9, cal.global_median_ratio))) : 1;
   const wH = ratios.length ? Math.min(1, mean(ratios.map((r) => (r as Calibration['chain'][string]).n)) / m.shrink_n) : 0;
   const heat = Math.min(m.heat_cap, Math.max(m.heat_floor, wH * rawHeat + (1 - wH)));
-  const ratio = anchorRatio(p.tvl_usd, cal, m) * catF;
-  const value = Math.max(1, Math.round(p.tvl_usd * Math.max(0.001, ratio) * momentum * youth * heat));
+  const ratio = anchorRatio(p.tvl_usd, cal, m);
+  const value = Math.max(1, Math.round(p.tvl_usd * Math.max(0.001, ratio) * youth));
   // token odds: peers in this category who did launch, shrunk to the global rate, tempered
   // by age: a protocol tracked for years without a token is evidence the launch won't come.
   const lp = cal.launch[p.category ?? '_none'];

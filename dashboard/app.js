@@ -94,12 +94,12 @@
       <h2>${esc(r.name)}</h2>
       <p class="sub">${esc(r.category ?? 'Uncategorized')} · ${esc(r.chains.join(', '))} · rank ${r.rank} of ${R.rows.length}${r.on_watchlist ? ' · house watchlist' : ''}</p>
       <div class="factors">
-        <span>anchor ratio <b>${r.anchor_ratio.toFixed(3)}×</b> TVL</span>
-        <span>category factor <b>${r.category_factor.toFixed(2)}×</b></span>
-        <span>momentum <b>${r.momentum.toFixed(2)}×</b></span>
-        <span>youth <b>${r.youth.toFixed(2)}×</b></span>
-        <span>chain heat <b>${r.chain_heat.toFixed(2)}×</b></span>
-        <span>token odds <b>${(r.token_odds * 100).toFixed(0)}%</b></span>
+        <span>anchor ratio <b>${r.anchor_ratio.toFixed(3)}×</b> TVL <em class="ctx">multiplies</em></span>
+        <span>youth <b>${r.youth.toFixed(2)}×</b> <em class="ctx">multiplies</em></span>
+        <span>token odds <b>${(r.token_odds * 100).toFixed(0)}%</b> <em class="ctx">multiplies</em></span>
+        <span>category factor ${r.category_factor.toFixed(2)}× <em class="ctx">context only — failed the audit</em></span>
+        <span>chain heat ${r.chain_heat.toFixed(2)}× <em class="ctx">context only — failed the audit</em></span>
+        <span>momentum ${r.momentum.toFixed(2)}× <em class="ctx">context only — failed the audit</em></span>
       </div>
       <dl class="kv">
         <dt>Expected value</dt><dd><b>${fmtFull(r.implied_value_usd)}</b> — launch value ${fmtFull(r.launch_value_usd)} × token odds ${(r.token_odds * 100).toFixed(0)}%</dd>
@@ -150,14 +150,13 @@
   // ---- the model, in words the reader can check ----
   const bands = R.anchor.bands.filter((b) => b.n > 0);
   $('#model-text').innerHTML =
-    `Implied value comes only from the snapshot's own figures — no protocol is special-cased. ` +
-    `For the ${R.live_size}+ protocols that <em>do</em> record tokens, we measure how their market cap relates to their TVL, ` +
+    `The number comes only from the snapshot's own figures — no protocol is special-cased. ` +
+    `For the protocols that <em>do</em> record tokens, we measure how their market cap relates to their TVL, ` +
     `in TVL bands from <code>${fmtFull(bands[0].edge_usd)}</code> up (median MC/TVL <code>${R.anchor.global_median_ratio.toFixed(3)}×</code> overall). ` +
-    `That fitted curve is the <em>anchor</em>. A pre-token protocol's implied value is its TVL times the anchor at its size, ` +
-    `times a category factor (how rich that category's own tokens trade, shrunk when the category is small), ` +
-    `times momentum (TVL growth while tokenless reads as launch pressure, weight ${R.model.momentum_weight}), ` +
-    `times youth (the odds a launch is still coming decay with a ${R.model.youth_halflife_days}-day half-life — four years tokenless is usually permanent infrastructure), ` +
-    `and times chain heat (tokens on chains that trade rich launch richer). That is the launch <em>value</em>; the board ranks by the <em>expected value</em>, which multiplies it by token odds — how often peers in the same category ended up launching (shrunk to the global rate, tempered by age). The whole model is tested against the snapshot's own live tokens: median holdout error <code>${R.backtest.holdout_mae_pct}%</code>. Model <code>${esc(R.model_version)}</code>, deterministic: same bytes in, same bytes out.`;
+    `That fitted curve is the <em>anchor</em>; a pre-token protocol's launch value is its TVL times the anchor at its size, times youth (the odds a launch is still coming decay with a ${R.model.youth_halflife_days}-day half-life). ` +
+    `Then an honest part: we tested category factor, chain heat and momentum as multipliers, and <em>each one made the holdout prediction worse</em> — they dress up noise, so they are shown as context but never multiply the number. ` +
+    `The board ranks by <em>expected value</em>: launch value times token odds — how often peers in the same category ended up launching (shrunk to the global rate, tempered by age). ` +
+    `Whole-model holdout error: <code>${R.backtest.holdout_mae_pct}%</code>, against a ~90% floor for a perfect fit of this distribution — the rest is the market's own pricing noise. Model <code>${esc(R.model_version)}</code>, deterministic: same bytes in, same bytes out.`;
 
   render();
 })();

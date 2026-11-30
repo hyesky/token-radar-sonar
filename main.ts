@@ -186,6 +186,7 @@ function integrity(snap: Snapshot, rows: { slug: string; implied_value_usd: numb
       'the board is sorted by implied value and every rank equals its row position',
       'the anchor fit uses live tokens only; pre-token records never touch the fit',
       'the holdout backtest fits on half the live tokens and scores the other half unseen',
+      'category factor, chain heat and momentum were audited: each fails to improve the holdout, so they are reported but never multiply the value',
     ],
     counts,
   };

@@ -59,6 +59,7 @@ body {
 .ig-row.checks { display: flex; gap: 0.35rem 1rem; flex-wrap: wrap; margin-top: 0.45rem; }
 .ig-check { white-space: nowrap; }
 .ig-check::first-letter { color: #1c7c3c; font-weight: 700; }
+.factors .ctx { font-style: normal; color: var(--ink-soft); font-size: 0.68em; margin-left: 0.25em; }
 
 .controls {
   position: sticky; top: 0; z-index: 5;
